@@ -64,6 +64,7 @@ from reservation_service import (
     reservation_time_range,
     suggest_alternative_room_response,
 )
+from reservation_callable import reservation_mutation
 from reservation_utils import (
     KST,
     extract_room_id,

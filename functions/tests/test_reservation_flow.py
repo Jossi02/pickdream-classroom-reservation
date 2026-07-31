@@ -47,6 +47,13 @@ class FakeDocumentRef:
         self.collection.documents.pop(self.id, None)
 
 
+class FakeQuery:
+    def __init__(self, collection, field, value):
+        self.collection = collection
+        self.field = field
+        self.value = value
+
+
 class FakeCollection:
     def __init__(self):
         self.documents = {}
@@ -61,18 +68,56 @@ class FakeCollection:
         self.added.append((doc_id, dict(data)))
         return None, FakeDocumentRef(self, doc_id)
 
+    def where(self, field, operator, value):
+        assert operator == "=="
+        return FakeQuery(self, field, value)
+
+
+class FakeTransaction:
+    def get(self, target):
+        if isinstance(target, FakeDocumentRef):
+            return FakeSnapshot(target.id, target.collection.documents.get(target.id))
+        return [
+            FakeSnapshot(doc_id, data)
+            for doc_id, data in target.collection.documents.items()
+            if data.get(target.field) == target.value
+        ]
+
+    def set(self, document, data, merge=False):
+        if merge and document.id in document.collection.documents:
+            document.collection.documents[document.id].update(dict(data))
+        else:
+            document.collection.documents[document.id] = dict(data)
+
+    def delete(self, document):
+        document.collection.documents.pop(document.id, None)
+
 
 class FakeDb:
     def __init__(self):
         self.collections = {
             "PendingReservations": FakeCollection(),
             "Reservations": FakeCollection(),
+            "ReservationMetadata": FakeCollection(),
+            "rooms": FakeCollection(),
         }
+        self.collections["ReservationMetadata"].documents["scheduleV2"] = {
+            "ready": True,
+            "schemaVersion": 2,
+        }
+        for room_id, capacity in (("7202", 30), ("4303", 40), ("5101", 50)):
+            self.collections["rooms"].documents[f"room-{room_id}"] = {
+                "roomID": room_id,
+                "capacity": capacity,
+            }
 
     def collection(self, name):
         if name not in self.collections:
             self.collections[name] = FakeCollection()
         return self.collections[name]
+
+    def run_transaction(self, callback):
+        return callback(FakeTransaction())
 
 
 class ReservationFlowTest(unittest.TestCase):
@@ -163,6 +208,7 @@ class ReservationFlowTest(unittest.TestCase):
         pending = self.db.collection("PendingReservations").documents["20201234"]
         self.assertEqual("7202", pending["room"])
         self.assertEqual("5\uba85", pending["eventParticipants"])
+        self.assertTrue(pending["requestId"])
         self.assertEqual({}, self.db.collection("Reservations").documents)
 
     def test_handle_confirm_reservation_persists_manual_compatible_document(self):
@@ -182,8 +228,8 @@ class ReservationFlowTest(unittest.TestCase):
 
         self.assertEqual(200, response.status_code)
         self.assertNotIn("20201234", self.db.collection("PendingReservations").documents)
-        self.assertEqual(1, len(self.db.collection("Reservations").added))
-        _, reservation = self.db.collection("Reservations").added[0]
+        self.assertEqual(1, len(self.db.collection("Reservations").documents))
+        reservation = next(iter(self.db.collection("Reservations").documents.values()))
         self.assertEqual("7202", reservation["roomID"])
         self.assertEqual(5, reservation["eventParticipants"])
         self.assertEqual("20201234", reservation["userID"])
@@ -229,7 +275,7 @@ class ReservationFlowTest(unittest.TestCase):
 
         self.assertEqual(200, confirmation.status_code)
         self.assertIn("예약되었습니다", self.response_text(confirmation))
-        self.assertEqual(1, len(self.db.collection("Reservations").added))
+        self.assertEqual(1, len(self.db.collection("Reservations").documents))
 
     def test_deleted_change_target_returns_conflict_instead_of_server_error(self):
         start = datetime(2099, 7, 12, 13, 0, tzinfo=KST)
@@ -322,7 +368,18 @@ class ReservationFlowTest(unittest.TestCase):
         original_end = original_start + timedelta(hours=2)
         new_start = datetime(2099, 7, 12, 12, 0, tzinfo=KST)
         self.db.collection("Reservations").document("res-1").set(
-            {"roomID": "7202", "userID": "20201234"}
+            {
+                "roomID": "7202",
+                "userID": "20201234",
+                "ownerUid": "uid-123",
+                "startTime": main.format_korean_time(original_start),
+                "endTime": main.format_korean_time(original_end),
+                "eventName": "스터디",
+                "eventDescription": "설명",
+                "eventTarget": "학생",
+                "eventParticipants": 5,
+                "status": "대기",
+            }
         )
         reservation_service.find_user_reservation = lambda *args, **kwargs: (
             "res-1",
@@ -338,6 +395,7 @@ class ReservationFlowTest(unittest.TestCase):
                 "startTime": new_start.isoformat(),
                 "duration": 2,
                 "eventParticipants": "4\uba85",
+                "ownerUid": "uid-123",
             },
             "20201234",
         )

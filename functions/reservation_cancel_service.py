@@ -6,6 +6,11 @@ from datetime import datetime
 from firebase_functions import https_fn
 
 from reservation_utils import KST, reservation_room_id
+from reservation_command_service import (
+    ReservationCommandError,
+    ReservationCommandService,
+    reservation_command_http_status,
+)
 
 
 def handle_cancel_reservation(
@@ -70,7 +75,25 @@ def handle_cancel_reservation(
         cancelled_room_id = reservation_data.get("roomID")
         _, cancelled_room_data = find_room(cancelled_room_id)
         cancelled_room_name = display_room_label(cancelled_room_id, cancelled_room_data)
-        db.collection("Reservations").document(reservation_id).delete()
+        owner_uid = str(query.get("ownerUid") or "").strip()
+        if not owner_uid:
+            return https_fn.Response("로그인이 필요합니다.", status=401)
+        try:
+            ReservationCommandService(db).cancel(
+                {
+                    "requestId": str(
+                        query.get("requestId") or f"ai-cancel:{reservation_id}"
+                    ),
+                    "reservationId": reservation_id,
+                },
+                owner_uid,
+                user_id,
+            )
+        except ReservationCommandError as error:
+            return https_fn.Response(
+                str(error),
+                status=reservation_command_http_status(error),
+            )
 
         return https_fn.Response(
             f"{cancelled_room_name} 예약이 취소되었습니다 ✅",
@@ -82,4 +105,3 @@ def handle_cancel_reservation(
             "예약 취소 중 오류가 발생했어요. 로그를 확인해주세요.",
             status=500,
         )
-

@@ -2,6 +2,16 @@
 
 PickDream은 강의실을 검색하고 예약을 관리할 수 있는 Android 앱입니다. 일반 예약 흐름과 Firebase Functions 기반 AI 예약 채팅을 함께 제공합니다.
 
+## 프로젝트 상태
+
+이 저장소는 **Android 전용 최종 버전**으로 기능 개발을 종료했습니다. 이후에는 운영에 필요한 보안 수정과 치명적인 오류 수정만 진행합니다.
+
+- 운영 Firebase 프로젝트: `pickdreamtest`
+- 지원 플랫폼: Android
+- 예약 생성·변경·취소: 인증된 `reservation_mutation` Callable Function에서 원자적으로 처리
+- 클라이언트의 `Reservations` 직접 쓰기: Firestore Rules에서 차단
+- 상세한 운영 및 인수인계 정보: [`PROJECT_HANDOFF.md`](PROJECT_HANDOFF.md)
+
 ## 주요 기능
 
 - 강의실 목록 및 상세 정보 조회
@@ -33,7 +43,7 @@ AI: 예약 내용을 확인해 주세요
 - Android: Kotlin, XML View Binding, Material Components, Navigation Component
 - Firebase: Authentication, Firestore, Cloud Functions Gen2, Cloud Scheduler
 - AI: Gemini API, Python 3.12 Functions runtime
-- Test: Python unittest, Gradle assembleDebug
+- Test: Python unittest, Android unit test/assembleDebug, Firestore Emulator
 
 ## 프로젝트 구조
 
@@ -45,9 +55,12 @@ AI: 예약 내용을 확인해 주세요
 │       └── res/          # layout, drawable, navigation 리소스
 ├── functions/            # Firebase Functions Python 코드
 │   ├── main.py
-│   ├── reservation_utils.py
+│   ├── reservation_callable.py
+│   ├── reservation_command_service.py
+│   ├── reservation_service.py
 │   └── tests/
 ├── scripts/              # 배포 및 빌드 보조 스크립트
+├── tests/                # Firestore Rules 테스트
 ├── firebase.json
 ├── firestore.rules
 └── firestore.indexes.json
@@ -56,6 +69,9 @@ AI: 예약 내용을 확인해 주세요
 ## 주요 Firestore 컬렉션
 
 - `Reservations`: 강의실 예약 정보
+- `ReservationMutexes`: 강의실·사용자별 일자 예약 스케줄
+- `ReservationOperations`: 중복 요청 방지를 위한 작업 처리 기록
+- `ReservationMetadata`: 예약 스케줄 스키마 및 마이그레이션 상태
 - `PendingReservations`: AI 예약 확정 전 임시 데이터
 - `ChatHistory`: AI 채팅 기록
 - `rooms`: 강의실 정보
@@ -90,6 +106,13 @@ Functions 단위 테스트는 다음 명령으로 실행합니다.
 .\functions\venv\Scripts\python.exe -m unittest discover -s .\functions\tests -v
 ```
 
+Firestore Rules와 예약 동시성 테스트는 Firebase Emulator에서 실행합니다.
+
+```powershell
+npm run test:firestore-rules
+npm run test:reservation-concurrency
+```
+
 ## Firebase Functions 배포
 
 Firebase CLI 로그인 문제가 있을 경우 서비스 계정 기반 배포 스크립트를 사용할 수 있습니다.
@@ -98,9 +121,18 @@ Firebase CLI 로그인 문제가 있을 경우 서비스 계정 기반 배포 �
 .\scripts\deploy-functions-with-service-account.ps1 -CredentialPath .\.secrets\pickdreamtest-service-account.json
 ```
 
+Firestore Rules와 인덱스는 별도로 배포합니다.
+
+```powershell
+firebase deploy --only firestore:rules,firestore:indexes --project pickdreamtest
+```
+
+예약 스케줄 구조와 배포 순서는 [`RESERVATION_SCHEDULE_CUTOVER.md`](RESERVATION_SCHEDULE_CUTOVER.md)를 참고합니다.
+
 ## 보안 주의사항
 
 - `.secrets/` 디렉터리는 Git에 포함하지 않습니다.
 - 서비스 계정 JSON 키는 외부에 공유하지 않습니다.
 - `GEMINI_API_KEY` 같은 민감 정보는 코드에 직접 작성하지 않습니다.
 - Firestore Rules 변경 후에는 실제 Firebase 프로젝트에 별도로 배포해야 합니다.
+- 공개 호출이 허용된 Callable Function도 함수 내부에서 Firebase Authentication을 검증합니다.

@@ -79,15 +79,22 @@ service cloud.firestore {
     }
 
     match /Reservations/{reservationId} {
-      // Any signed-in user can read room schedules. Writes are limited to owned documents.
+      // Clients read schedules, but all mutations go through the authenticated
+      // reservation_mutation Function so conflict checks and writes are atomic.
       allow read: if isSignedIn();
-      allow create: if hasValidOwnerFields(request.resource.data)
-                    && hasCanonicalRoomID(request.resource.data);
-      allow update: if isDocumentOwner(resource.data)
-                    && hasValidOwnerFields(request.resource.data)
-                    && keepsOwnerFieldsStable(resource.data, request.resource.data)
-                    && hasCanonicalRoomID(request.resource.data);
-      allow delete: if isDocumentOwner(resource.data);
+      allow create, update, delete: if false;
+    }
+
+    match /ReservationMutexes/{mutexId} {
+      allow read, write: if false;
+    }
+
+    match /ReservationOperations/{operationId} {
+      allow read, write: if false;
+    }
+
+    match /ReservationMetadata/{metadataId} {
+      allow read, write: if false;
     }
   }
 }

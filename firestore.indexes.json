@@ -57,5 +57,11 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "ReservationMutexes",
+      "fieldPath": "entries",
+      "indexes": []
+    }
+  ]
 }

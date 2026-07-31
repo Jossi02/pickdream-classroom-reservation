@@ -1,8 +1,8 @@
 import logging
 import re
+import uuid
 from datetime import datetime, timedelta
 
-from firebase_admin import firestore
 from firebase_functions import https_fn
 
 from ai_intents import recover_reserve_fields_from_text
@@ -35,6 +35,11 @@ from reservation_repository import (
     has_conflict as repository_has_conflict,
     list_user_upcoming_reservations as repository_list_user_upcoming_reservations,
     reservation_documents_for_field as repository_reservation_documents_for_field,
+)
+from reservation_command_service import (
+    ReservationCommandError,
+    ReservationCommandService,
+    reservation_command_http_status,
 )
 
 from reservation_utils import (
@@ -643,6 +648,7 @@ def handle_reserve(query, userID):
                 "eventParticipants": str(query.get("eventParticipants", "")).strip(),
                 "ownerUid": owner_uid,
                 "flowType": FLOW_NEW_RESERVATION,
+                "requestId": str(query.get("requestId") or uuid.uuid4().hex),
             }
             if query.get("replaceReservationId"):
                 pending_data["replaceReservationId"] = query["replaceReservationId"]
@@ -675,14 +681,32 @@ def handle_reserve(query, userID):
 
         try:
             res_doc = build_reservation_document(query, userID, owner_uid, start, end)
+            request_id = str(query.get("requestId") or uuid.uuid4().hex)
+            command_service = ReservationCommandService(_require_db())
             if replace_reservation_id:
-                update_doc = dict(res_doc)
-                update_doc["startTimestamp"] = firestore.DELETE_FIELD
-                update_doc["endTimestamp"] = firestore.DELETE_FIELD
-                db.collection("Reservations").document(replace_reservation_id).update(update_doc)
-                doc_ref = (None, type("_DocRef", (), {"id": replace_reservation_id})())
+                command_result = command_service.change(
+                    {
+                        "requestId": request_id,
+                        "reservationId": replace_reservation_id,
+                        "patch": res_doc,
+                    },
+                    owner_uid,
+                    userID,
+                )
             else:
-                doc_ref = db.collection("Reservations").add(res_doc)
+                command_result = command_service.create(
+                    {"requestId": request_id, "reservation": res_doc},
+                    owner_uid,
+                    userID,
+                )
+            saved_reservation = command_result.get("reservation") or {}
+            saved_reservation_id = str(saved_reservation.get("documentId") or "")
+        except ReservationCommandError as error:
+            logging.info("[handle_reserve] authoritative rejection: %s", error.code)
+            return https_fn.Response(
+                str(error),
+                status=reservation_command_http_status(error),
+            )
         except Exception as e:
             logging.exception("[handle_reserve] 예약 저장 실패")
             return https_fn.Response("예약 저장 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.", status=500)
@@ -692,7 +716,7 @@ def handle_reserve(query, userID):
         except Exception as e:
             logging.warning(f"[handle_reserve] Pending 삭제 실패: {e}")
 
-        logging.info(f"[handle_reserve] 예약 성공: {doc_ref[1].id}")
+        logging.info("[handle_reserve] 예약 성공: %s", saved_reservation_id)
         if replace_reservation_id:
             return https_fn.Response(f"{room_name}로 예약이 변경되었습니다 ✅", status=200)
         return https_fn.Response(f"{room_name}이 예약되었습니다 ✅", status=200)

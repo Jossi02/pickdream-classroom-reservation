@@ -22,10 +22,11 @@ enum class RepositoryErrorKind {
 data class RepositoryFailure(
     val kind: RepositoryErrorKind,
     val operation: String,
-    val cause: Throwable? = null
+    val cause: Throwable? = null,
+    val userMessageOverride: String? = null
 ) {
     val userMessage: String
-        get() = when (kind) {
+        get() = userMessageOverride ?: when (kind) {
             RepositoryErrorKind.AUTHENTICATION -> "로그인이 필요합니다."
             RepositoryErrorKind.PERMISSION -> "이 작업을 수행할 권한이 없습니다."
             RepositoryErrorKind.NETWORK -> "네트워크 연결을 확인한 후 다시 시도해 주세요."

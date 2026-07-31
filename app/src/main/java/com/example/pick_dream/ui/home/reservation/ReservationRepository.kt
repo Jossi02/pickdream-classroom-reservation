@@ -2,10 +2,8 @@ package com.example.pick_dream.ui.home.reservation
 
 import com.example.pick_dream.model.LectureRoom
 import com.example.pick_dream.model.Reservation
-import com.example.pick_dream.repository.UserRepository
 import com.example.pick_dream.repository.NetworkStatus
 import com.example.pick_dream.repository.RepositoryResult
-import com.example.pick_dream.repository.authenticationFailure
 import com.example.pick_dream.repository.awaitWithTimeout
 import com.example.pick_dream.repository.dataFailure
 import com.example.pick_dream.repository.networkFailure
@@ -13,14 +11,12 @@ import com.example.pick_dream.repository.repositoryFailure
 import com.example.pick_dream.util.RoomIdUtils
 import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.firestore.ktx.toObject
-import com.google.firebase.firestore.TransactionOptions
 import com.google.firebase.ktx.Firebase
+import java.nio.charset.StandardCharsets
+import java.util.UUID
 
 object ReservationRepository {
     private val db = Firebase.firestore
-    private val transactionOptions = TransactionOptions.Builder()
-        .setMaxAttempts(1)
-        .build()
 
     /**
      * 특정 유저(학번)의 예약 목록을 최신순으로 가져옵니다.
@@ -108,49 +104,33 @@ object ReservationRepository {
     /**
      * 새로운 예약을 추가합니다.
      */
-    suspend fun addReservation(reservation: Reservation): RepositoryResult<Reservation> {
-        return try {
-            val ownerUid = UserRepository.getCurrentUid()
-                ?: return RepositoryResult.Error(authenticationFailure("예약 생성"))
-            if (!NetworkStatus.hasValidatedInternet()) {
-                return RepositoryResult.Error(networkFailure("예약 생성"))
-            }
-            val normalizedRoomId = reservation.roomID.trim()
-            if (!RoomIdUtils.isCanonicalRoomId(normalizedRoomId)) {
-                return RepositoryResult.Error(dataFailure("예약 생성"))
-            }
-            val document = db.collection("Reservations").document()
-            val storedReservation = reservation.copy(
-                documentId = "",
-                ownerUid = ownerUid,
-                roomID = normalizedRoomId
-            )
-            db.runTransaction(transactionOptions) { transaction ->
-                transaction.set(document, storedReservation)
-                Unit
-            }.awaitWithTimeout()
-            RepositoryResult.Success(storedReservation.copy(documentId = document.id))
-        } catch (e: Exception) {
-            RepositoryResult.Error(repositoryFailure("예약 생성", e))
+    suspend fun addReservation(
+        reservation: Reservation,
+        requestId: String = UUID.randomUUID().toString()
+    ): RepositoryResult<Reservation> {
+        if (!NetworkStatus.hasValidatedInternet()) {
+            return RepositoryResult.Error(networkFailure("예약 생성"))
         }
+        val normalizedRoomId = reservation.roomID.trim()
+        if (!RoomIdUtils.isCanonicalRoomId(normalizedRoomId)) {
+            return RepositoryResult.Error(dataFailure("예약 생성"))
+        }
+        return ReservationCommandClient.createReservation(
+            reservation.copy(roomID = normalizedRoomId),
+            requestId
+        )
     }
 
     /**
      * 특정 예약을 취소(삭제)합니다.
      */
     suspend fun cancelReservation(documentId: String): RepositoryResult<Unit> {
-        return try {
-            if (!NetworkStatus.hasValidatedInternet()) {
-                return RepositoryResult.Error(networkFailure("예약 취소"))
-            }
-            val document = db.collection("Reservations").document(documentId)
-            db.runTransaction(transactionOptions) { transaction ->
-                transaction.delete(document)
-                Unit
-            }.awaitWithTimeout()
-            RepositoryResult.Success(Unit)
-        } catch (e: Exception) {
-            RepositoryResult.Error(repositoryFailure("예약 취소", e))
+        if (!NetworkStatus.hasValidatedInternet()) {
+            return RepositoryResult.Error(networkFailure("예약 취소"))
         }
+        val requestId = UUID.nameUUIDFromBytes(
+            "cancel:$documentId".toByteArray(StandardCharsets.UTF_8)
+        ).toString()
+        return ReservationCommandClient.cancelReservation(documentId, requestId)
     }
 }

@@ -6,9 +6,9 @@ dependencies, preserving existing callers and test seams.
 
 import logging
 import re
+import uuid
 from datetime import datetime, timedelta
 
-from firebase_admin import firestore
 from firebase_functions import https_fn
 
 from ai_response import ai_action, ai_card, make_ai_response
@@ -18,6 +18,11 @@ from reservation_domain import (
     reservation_time_range,
 )
 from reservation_utils import KST, format_korean_time, reservation_room_id
+from reservation_command_service import (
+    ReservationCommandError,
+    ReservationCommandService,
+    reservation_command_http_status,
+)
 
 
 def execute_change_reservation_selection(
@@ -253,10 +258,8 @@ def execute_change_reservation(
 
         update_data = {
             "roomID": final_room_id,
-            "startTime": format_korean_time(start),
-            "endTime": format_korean_time(end),
-            "startTimestamp": firestore.DELETE_FIELD,
-            "endTimestamp": firestore.DELETE_FIELD,
+            "startTime": start.isoformat(),
+            "endTime": end.isoformat(),
         }
 
         if new_participants:
@@ -265,7 +268,24 @@ def execute_change_reservation(
             if numeric_part:
                 update_data["eventParticipants"] = int(numeric_part.group())
 
-        db.collection("Reservations").document(res_id).update(update_data)
+        owner_uid = str(query.get("ownerUid") or "").strip()
+        if not owner_uid:
+            return https_fn.Response("로그인이 필요합니다.", status=401)
+        try:
+            ReservationCommandService(db).change(
+                {
+                    "requestId": str(query.get("requestId") or uuid.uuid4().hex),
+                    "reservationId": res_id,
+                    "patch": update_data,
+                },
+                owner_uid,
+                userID,
+            )
+        except ReservationCommandError as error:
+            return https_fn.Response(
+                str(error),
+                status=reservation_command_http_status(error),
+            )
         
         _, room_data = find_room(final_room_id)
         room_name = display_room_label(final_room_id, room_data)

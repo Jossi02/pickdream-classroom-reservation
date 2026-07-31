@@ -128,12 +128,12 @@ test("users can read only their profile and update only favorites", async () => 
   );
 });
 
-test("reservation writes enforce both ownerUid and student ID", async () => {
+test("reservation writes are server-only", async () => {
   await seed();
   const ownerDb = testEnv.authenticatedContext("uid-1").firestore();
   const otherDb = testEnv.authenticatedContext("uid-2").firestore();
 
-  await assertSucceeds(
+  await assertFails(
     setDoc(doc(ownerDb, "Reservations", "new-reservation"), reservationData())
   );
   await assertFails(
@@ -154,7 +154,7 @@ test("reservation writes enforce both ownerUid and student ID", async () => {
       reservationData({ roomID: "202" })
     )
   );
-  await assertSucceeds(
+  await assertFails(
     updateDoc(doc(ownerDb, "Reservations", "owned-reservation"), {
       eventParticipants: 5,
     })
@@ -167,12 +167,12 @@ test("reservation writes enforce both ownerUid and student ID", async () => {
   await assertFails(
     deleteDoc(doc(otherDb, "Reservations", "owned-reservation"))
   );
-  await assertSucceeds(
+  await assertFails(
     deleteDoc(doc(ownerDb, "Reservations", "owned-reservation"))
   );
 });
 
-test("legacy owned reservations remain deletable but cannot be rewritten", async () => {
+test("legacy reservation writes are also server-only", async () => {
   await seed();
   const db = testEnv.authenticatedContext("uid-1").firestore();
 
@@ -181,7 +181,7 @@ test("legacy owned reservations remain deletable but cannot be rewritten", async
       eventParticipants: 6,
     })
   );
-  await assertSucceeds(
+  await assertFails(
     deleteDoc(doc(db, "Reservations", "legacy-reservation"))
   );
 });
@@ -217,4 +217,7 @@ test("review ownership and server-only collections are enforced", async () => {
   );
   await assertFails(getDoc(doc(ownerDb, "ChatHistory", "20201234")));
   await assertFails(getDoc(doc(ownerDb, "PendingReservations", "20201234")));
+  await assertFails(getDoc(doc(ownerDb, "ReservationMutexes", "room:7202:2099-07-12")));
+  await assertFails(getDoc(doc(ownerDb, "ReservationOperations", "operation-1")));
+  await assertFails(getDoc(doc(ownerDb, "ReservationMetadata", "scheduleV2")));
 });

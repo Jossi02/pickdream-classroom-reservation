@@ -5,6 +5,7 @@ in reservation_service.py while the split is performed incrementally.
 """
 
 import re
+import uuid
 from datetime import datetime
 
 from reservation_utils import KST, format_korean_time, is_canonical_room_id, parse_korean_time
@@ -131,6 +132,7 @@ def build_pending_reservation_data(
     replace_reservation_id=None,
     blocked_by_reservation_id=None,
     blocked_by_own_reservation=False,
+    request_id=None,
 ):
     data = {
         "room": room,
@@ -141,6 +143,10 @@ def build_pending_reservation_data(
         "eventTarget": event_target or "",
         "ownerUid": owner_uid,
         "flowType": flow_type,
+        # The same confirmation proposal must keep the same command ID across
+        # transport retries; otherwise a lost success response becomes a new
+        # mutation instead of an idempotent replay.
+        "requestId": str(request_id or uuid.uuid4().hex),
     }
     if event_participants is not None:
         data["eventParticipants"] = str(event_participants).strip()

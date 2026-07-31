@@ -8,6 +8,8 @@ object ManualReservationRepository {
     suspend fun getReservationsByRoom(roomId: String): RepositoryResult<List<Reservation>> =
         ReservationRepository.getReservationsByRoom(roomId)
 
-    suspend fun createReservation(reservation: Reservation): RepositoryResult<Reservation> =
-        ReservationRepository.addReservation(reservation)
+    suspend fun createReservation(
+        reservation: Reservation,
+        requestId: String
+    ): RepositoryResult<Reservation> = ReservationRepository.addReservation(reservation, requestId)
 }

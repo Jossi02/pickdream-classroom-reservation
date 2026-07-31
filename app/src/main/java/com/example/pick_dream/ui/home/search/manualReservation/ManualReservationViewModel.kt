@@ -8,8 +8,11 @@ import com.example.pick_dream.model.Reservation
 import com.example.pick_dream.repository.RepositoryResult
 import com.prolificinteractive.materialcalendarview.CalendarDay
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class ManualReservationViewModel : ViewModel() {
+    private var pendingCreateFingerprint: String? = null
+    private var pendingCreateRequestId: String? = null
     var formState = ManualReservationFormState()
         private set
 
@@ -54,6 +57,8 @@ class ManualReservationViewModel : ViewModel() {
 
     fun resetForm() {
         formState = ManualReservationFormState()
+        pendingCreateFingerprint = null
+        pendingCreateRequestId = null
     }
 
     private val _isSubmitting = MutableLiveData<Boolean>()
@@ -119,8 +124,18 @@ class ManualReservationViewModel : ViewModel() {
                 if (validationError != null) {
                     _errorMessage.value = validationError
                 } else {
-                    when (val result = ManualReservationRepository.createReservation(reservation)) {
-                        is RepositoryResult.Success -> _createdReservation.value = result.data
+                    val requestId = requestIdFor(reservation)
+                    when (
+                        val result = ManualReservationRepository.createReservation(
+                            reservation,
+                            requestId
+                        )
+                    ) {
+                        is RepositoryResult.Success -> {
+                            pendingCreateFingerprint = null
+                            pendingCreateRequestId = null
+                            _createdReservation.value = result.data
+                        }
                         is RepositoryResult.Error -> {
                             _errorMessage.value = result.failure.userMessage
                         }
@@ -137,5 +152,23 @@ class ManualReservationViewModel : ViewModel() {
     fun clearSubmitResult() {
         _createdReservation.value = null
         _errorMessage.value = null
+    }
+
+    private fun requestIdFor(reservation: Reservation): String {
+        val fingerprint = listOf(
+            reservation.roomID,
+            reservation.eventName,
+            reservation.eventDescription,
+            reservation.eventTarget,
+            reservation.eventParticipants.toString(),
+            reservation.startTime.orEmpty(),
+            reservation.endTime.orEmpty(),
+            reservation.status
+        ).joinToString("\u0000")
+        if (pendingCreateFingerprint != fingerprint || pendingCreateRequestId == null) {
+            pendingCreateFingerprint = fingerprint
+            pendingCreateRequestId = UUID.randomUUID().toString()
+        }
+        return pendingCreateRequestId!!
     }
 }
