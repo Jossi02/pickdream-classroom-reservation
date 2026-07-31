@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$CredentialPath,
 
-    [string]$Project = "pickdreamtest",
+    [Parameter(Mandatory = $true)]
+    [string]$Project,
 
     [switch]$Apply
 )

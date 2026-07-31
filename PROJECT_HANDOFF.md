@@ -6,9 +6,11 @@ PickDream is finalized as an Android-only classroom reservation application. Fea
 
 - Repository: `https://github.com/Jossi02/2025_PickDream`
 - Main branch: `main`
-- Firebase project: `pickdreamtest`
+- Firebase project: contributor supplied; no personal project is configured in Git
 - Android package: `com.example.pick_dream`
 - Backend runtime: Firebase Functions Gen2, Python 3.12
+
+Fresh installations should follow [`SETUP.md`](SETUP.md) and use only contributor-owned credentials.
 
 ## Supported product scope
 
@@ -87,20 +89,22 @@ Functions can be deployed with the service-account helper when Firebase CLI inte
 
 ```powershell
 .\scripts\deploy-functions-with-service-account.ps1 `
-  -CredentialPath .\.secrets\pickdreamtest-service-account.json
+  -CredentialPath .\.secrets\your-service-account.json `
+  -Project your-firebase-project-id
 ```
 
 Rules and indexes are deployed separately:
 
 ```powershell
-firebase deploy --only firestore:rules,firestore:indexes --project pickdreamtest
+firebase deploy --only firestore:rules,firestore:indexes --project your-firebase-project-id
 ```
 
 The schedule migration is dry-run by default:
 
 ```powershell
 .\scripts\migrate-reservation-schedule-v2.ps1 `
-  -CredentialPath .\.secrets\pickdreamtest-service-account.json
+  -CredentialPath .\.secrets\your-service-account.json `
+  -Project your-firebase-project-id
 ```
 
 Do not use `-Apply` during routine deployment. It is a cutover/rebuild operation and must follow [`RESERVATION_SCHEDULE_CUTOVER.md`](RESERVATION_SCHEDULE_CUTOVER.md).

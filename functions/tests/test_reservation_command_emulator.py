@@ -35,7 +35,7 @@ class ReservationCommandEmulatorTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db = firestore.Client(
-            project="pickdreamtest",
+            project="demo-pickdream",
             credentials=AnonymousCredentials(),
         )
 

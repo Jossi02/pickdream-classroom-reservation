@@ -56,7 +56,7 @@ def commit_updates(db, updates):
 
 def main():
     parser = argparse.ArgumentParser(description="Audit and backfill PickDream canonical room IDs")
-    parser.add_argument("--project", default="pickdreamtest")
+    parser.add_argument("--project", required=True)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
 

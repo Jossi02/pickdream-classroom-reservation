@@ -6,11 +6,12 @@ PickDream은 강의실을 검색하고 예약을 관리할 수 있는 Android �
 
 이 저장소는 **Android 전용 최종 버전**으로 기능 개발을 종료했습니다. 이후에는 운영에 필요한 보안 수정과 치명적인 오류 수정만 진행합니다.
 
-- 운영 Firebase 프로젝트: `pickdreamtest`
+- Firebase 프로젝트: 저장소 사용자가 직접 생성하고 설정
 - 지원 플랫폼: Android
 - 예약 생성·변경·취소: 인증된 `reservation_mutation` Callable Function에서 원자적으로 처리
 - 클라이언트의 `Reservations` 직접 쓰기: Firestore Rules에서 차단
 - 상세한 운영 및 인수인계 정보: [`PROJECT_HANDOFF.md`](PROJECT_HANDOFF.md)
+- 자신의 Firebase/API 키로 실행하는 방법: [`SETUP.md`](SETUP.md)
 
 ## 주요 기능
 
@@ -83,14 +84,16 @@ AI: 예약 내용을 확인해 주세요
 
 ## 개발 환경 설정
 
-1. Firebase 프로젝트에서 `google-services.json`을 다운로드합니다.
-2. `app/google-services.json` 위치에 파일을 추가합니다.
-3. `functions/.env`에 Gemini API 키를 설정합니다.
-4. Android Studio에서 Gradle Sync를 실행합니다.
+전체 초기 설정과 최소 테스트 데이터는 [`SETUP.md`](SETUP.md)를 참고합니다.
 
-```env
-GEMINI_API_KEY=your_gemini_api_key
-```
+1. 자신의 Firebase 프로젝트를 만들고 Authentication, Firestore, Functions를 설정합니다.
+2. Firebase 프로젝트에서 `google-services.json`을 다운로드하여 `app/google-services.json`에 둡니다.
+3. `.firebaserc.example`을 `.firebaserc`로 복사하고 자신의 Firebase 프로젝트 ID를 입력합니다.
+4. `env.example`을 `env`로 복사하고 Google Maps API 키를 입력합니다.
+5. `functions/.env.example`을 `functions/.env`로 복사하고 Gemini API 키를 입력합니다.
+6. Android Studio에서 Gradle Sync를 실행합니다.
+
+실제 키 파일은 모두 Git에서 제외됩니다. AI Functions URL은 `google-services.json`의 Firebase 프로젝트 ID를 기준으로 자동 생성됩니다.
 
 ## 테스트 및 빌드
 
@@ -118,13 +121,15 @@ npm run test:reservation-concurrency
 Firebase CLI 로그인 문제가 있을 경우 서비스 계정 기반 배포 스크립트를 사용할 수 있습니다.
 
 ```powershell
-.\scripts\deploy-functions-with-service-account.ps1 -CredentialPath .\.secrets\pickdreamtest-service-account.json
+.\scripts\deploy-functions-with-service-account.ps1 `
+  -CredentialPath .\.secrets\your-service-account.json `
+  -Project your-firebase-project-id
 ```
 
 Firestore Rules와 인덱스는 별도로 배포합니다.
 
 ```powershell
-firebase deploy --only firestore:rules,firestore:indexes --project pickdreamtest
+firebase deploy --only firestore:rules,firestore:indexes --project your-firebase-project-id
 ```
 
 예약 스케줄 구조와 배포 순서는 [`RESERVATION_SCHEDULE_CUTOVER.md`](RESERVATION_SCHEDULE_CUTOVER.md)를 참고합니다.

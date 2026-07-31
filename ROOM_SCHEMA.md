@@ -16,13 +16,18 @@ Android may derive `rooms.roomID` from existing room metadata while old document
 The migration tool is dry-run by default:
 
 ```powershell
-.\scripts\migrate-room-schema.ps1 -CredentialPath .\.secrets\pickdreamtest-service-account.json
+.\scripts\migrate-room-schema.ps1 `
+  -CredentialPath .\.secrets\your-service-account.json `
+  -Project your-firebase-project-id
 ```
 
 Review every unresolved or ambiguous record. Apply only the unambiguous changes with:
 
 ```powershell
-.\scripts\migrate-room-schema.ps1 -CredentialPath .\.secrets\pickdreamtest-service-account.json -Apply
+.\scripts\migrate-room-schema.ps1 `
+  -CredentialPath .\.secrets\your-service-account.json `
+  -Project your-firebase-project-id `
+  -Apply
 ```
 
 The apply step refuses to run when multiple room documents resolve to the same canonical `roomID`; resolve those duplicate catalog entries first.

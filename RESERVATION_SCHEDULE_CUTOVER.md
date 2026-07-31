@@ -12,7 +12,8 @@ before changing production:
 
 ```powershell
 .\scripts\migrate-reservation-schedule-v2.ps1 `
-  -CredentialPath .\.secrets\pickdreamtest-service-account.json
+  -CredentialPath .\.secrets\your-service-account.json `
+  -Project your-firebase-project-id
 ```
 
 The dry run never writes Firestore data.
@@ -36,7 +37,8 @@ the authoritative scan and activation.
 
    ```powershell
    .\scripts\migrate-reservation-schedule-v2.ps1 `
-     -CredentialPath .\.secrets\pickdreamtest-service-account.json `
+     -CredentialPath .\.secrets\your-service-account.json `
+     -Project your-firebase-project-id `
      -Apply
    ```
 

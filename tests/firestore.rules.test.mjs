@@ -16,7 +16,7 @@ import {
   updateDoc,
 } from "firebase/firestore";
 
-const projectId = "pickdreamtest";
+const projectId = "demo-pickdream";
 let testEnv;
 
 before(async () => {

@@ -1,7 +1,7 @@
 {
   "scripts": {
-    "test:firestore-rules": "firebase emulators:exec --only firestore --project pickdreamtest \"node --test tests/firestore.rules.test.mjs\"",
-    "test:reservation-concurrency": "firebase emulators:exec --only firestore --project pickdreamtest \"functions\\venv\\Scripts\\python.exe -m unittest functions.tests.test_reservation_command_emulator -v\""
+    "test:firestore-rules": "firebase emulators:exec --only firestore --project demo-pickdream \"node --test tests/firestore.rules.test.mjs\"",
+    "test:reservation-concurrency": "firebase emulators:exec --only firestore --project demo-pickdream \"functions\\venv\\Scripts\\python.exe -m unittest functions.tests.test_reservation_command_emulator -v\""
   },
   "dependencies": {
     "google-auth-library": "^10.9.0"

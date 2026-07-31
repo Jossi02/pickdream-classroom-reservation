@@ -31,7 +31,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders.put("GOOGLE_MAPS_API_KEY", getEnvValue("GOOGLE_MAPS_API_KEY"))
-        manifestPlaceholders.put("OPENAI_API_KEY", getEnvValue("OPENAI_API_KEY"))
     }
 
     buildTypes {

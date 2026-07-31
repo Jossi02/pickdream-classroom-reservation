@@ -13,6 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+/env
+/.firebaserc
 
 # Python bytecode
 __pycache__/

@@ -2,6 +2,7 @@ package com.example.pick_dream.ui.home.llm
 
 import android.os.Handler
 import android.os.Looper
+import com.google.firebase.FirebaseApp
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -18,8 +19,12 @@ object FirebaseFunctionService {
     private val mainHandler = Handler(Looper.getMainLooper())
 
 
-    private const val FUNCTION_URL =
-        "https://ai-assistant-sicwnrweaa-uc.a.run.app"
+    private val functionUrl: String
+        get() {
+            val projectId = FirebaseApp.getInstance().options.projectId
+                ?: throw IllegalStateException("Firebase project ID is not configured.")
+            return "https://us-central1-$projectId.cloudfunctions.net/ai_assistant"
+        }
 
     fun sendMessageToFunction(
         message: String,
@@ -34,7 +39,7 @@ object FirebaseFunctionService {
         val body = json.toString().toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
-            .url(FUNCTION_URL)
+            .url(functionUrl)
             .addHeader("Authorization", "Bearer $idToken")
             .post(body)
             .build()

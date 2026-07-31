@@ -253,7 +253,7 @@ def verify_schedule_plan(db: Any, plan: SchedulePlan) -> bool:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Dry-run-first ReservationMutexes v2 schedule backfill")
-    parser.add_argument("--project", default="pickdreamtest")
+    parser.add_argument("--project", required=True)
     parser.add_argument("--apply", action="store_true", help="write schedules after all active rows validate")
     args = parser.parse_args(argv)
 
