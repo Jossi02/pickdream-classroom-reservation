@@ -4,7 +4,7 @@
 
 PickDream is finalized as an Android-only classroom reservation application. Feature development is frozen as of 2026-07-31. Future changes should be limited to production incidents, security updates, dependency vulnerabilities, and compatibility fixes.
 
-- Repository: `https://github.com/Jossi02/2025_PickDream`
+- Repository: `https://github.com/Jossi02/pickdream-classroom-reservation`
 - Main branch: `main`
 - Firebase project: contributor supplied; no personal project is configured in Git
 - Android package: `com.example.pick_dream`
@@ -116,6 +116,12 @@ Do not use `-Apply` during routine deployment. It is a cutover/rebuild operation
 - Revoke and replace service-account keys that are no longer needed.
 - Keep Firestore mutation rules server-only.
 - Preserve the `reservation_mutation` Firebase Auth check if its transport or IAM configuration changes.
+
+## Change history reference
+
+[`AI_REFACTORING_SUMMARY.md`](AI_REFACTORING_SUMMARY.md) is an informal working log of the AI
+chatbot refactoring and the 2026-06 / 2026-07 review passes. It is kept for historical context
+and is not a specification. Where it disagrees with this document, this document is correct.
 
 ## Known boundaries
 
