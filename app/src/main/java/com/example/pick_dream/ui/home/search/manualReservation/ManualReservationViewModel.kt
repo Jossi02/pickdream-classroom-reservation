@@ -6,13 +6,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pick_dream.model.Reservation
 import com.example.pick_dream.repository.RepositoryResult
+import com.example.pick_dream.repository.UserRepository
 import com.prolificinteractive.materialcalendarview.CalendarDay
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 class ManualReservationViewModel : ViewModel() {
-    private var pendingCreateFingerprint: String? = null
-    private var pendingCreateRequestId: String? = null
+    private var pendingCreate: PendingReservationCreate? = null
     var formState = ManualReservationFormState()
         private set
 
@@ -57,8 +56,7 @@ class ManualReservationViewModel : ViewModel() {
 
     fun resetForm() {
         formState = ManualReservationFormState()
-        pendingCreateFingerprint = null
-        pendingCreateRequestId = null
+        pendingCreate = null
     }
 
     private val _isSubmitting = MutableLiveData<Boolean>()
@@ -105,41 +103,45 @@ class ManualReservationViewModel : ViewModel() {
     )
 
     fun makeReservation(reservation: Reservation) {
+        if (_isSubmitting.value == true) return
+        val uid = UserRepository.getCurrentUid()
+        if (uid == null) {
+            _errorMessage.value = "로그인이 필요합니다."
+            return
+        }
         _isSubmitting.value = true
         viewModelScope.launch {
             try {
-                // 1. Fetch existing reservations for this room
-                val existingReservations = when (
-                    val result = ManualReservationRepository.getReservationsByRoom(reservation.roomID)
-                ) {
-                    is RepositoryResult.Success -> result.data
-                    is RepositoryResult.Error -> {
-                        _errorMessage.value = result.failure.userMessage
+                // A committed request whose response was lost now overlaps its own slot.
+                val retryId = pendingCreate?.retryId(uid, reservation)
+                if (retryId == null) {
+                    val existing = when (
+                        val result = ManualReservationRepository.getReservationsByRoom(reservation.roomID)
+                    ) {
+                        is RepositoryResult.Success -> result.data
+                        is RepositoryResult.Error -> {
+                            _errorMessage.value = result.failure.userMessage
+                            return@launch
+                        }
+                    }
+                    val error = ManualReservationValidator.validateReservation(reservation, existing)
+                    if (error != null) {
+                        _errorMessage.value = error
                         return@launch
                     }
                 }
-                val validationError =
-                    ManualReservationValidator.validateReservation(reservation, existingReservations)
-
-                if (validationError != null) {
-                    _errorMessage.value = validationError
-                } else {
-                    val requestId = requestIdFor(reservation)
-                    when (
-                        val result = ManualReservationRepository.createReservation(
-                            reservation,
-                            requestId
-                        )
-                    ) {
-                        is RepositoryResult.Success -> {
-                            pendingCreateFingerprint = null
-                            pendingCreateRequestId = null
-                            _createdReservation.value = result.data
-                        }
-                        is RepositoryResult.Error -> {
-                            _errorMessage.value = result.failure.userMessage
-                        }
+                if (uid != UserRepository.getCurrentUid()) {
+                    _errorMessage.value = "로그인 정보를 다시 확인해주세요."
+                    return@launch
+                }
+                val requestId = retryId ?: PendingReservationCreate(uid, reservation)
+                    .also { pendingCreate = it }.requestId
+                when (val result = ManualReservationRepository.createReservation(reservation, requestId)) {
+                    is RepositoryResult.Success -> {
+                        pendingCreate = null
+                        _createdReservation.value = result.data
                     }
+                    is RepositoryResult.Error -> _errorMessage.value = result.failure.userMessage
                 }
             } catch (e: Exception) {
                 _errorMessage.value = "예약 처리 중 오류가 발생했습니다."
@@ -152,23 +154,5 @@ class ManualReservationViewModel : ViewModel() {
     fun clearSubmitResult() {
         _createdReservation.value = null
         _errorMessage.value = null
-    }
-
-    private fun requestIdFor(reservation: Reservation): String {
-        val fingerprint = listOf(
-            reservation.roomID,
-            reservation.eventName,
-            reservation.eventDescription,
-            reservation.eventTarget,
-            reservation.eventParticipants.toString(),
-            reservation.startTime.orEmpty(),
-            reservation.endTime.orEmpty(),
-            reservation.status
-        ).joinToString("\u0000")
-        if (pendingCreateFingerprint != fingerprint || pendingCreateRequestId == null) {
-            pendingCreateFingerprint = fingerprint
-            pendingCreateRequestId = UUID.randomUUID().toString()
-        }
-        return pendingCreateRequestId!!
     }
 }

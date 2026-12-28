@@ -73,6 +73,10 @@ class Transaction:
         return [Snapshot(doc_id, data) for doc_id, data in item.collection.documents.items() if data.get(item.field) == item.value]
 
     def set(self, ref, data, merge=False):
+        if merge is True and data.get("entries"):
+            # Firestore merges non-empty nested maps by leaf field.
+            current = ref.collection.documents.get(ref.id, {}).get("entries", {})
+            data = {**data, "entries": {**current, **data["entries"]}}
         previous = ref.collection.documents.get(ref.id, {}) if merge else {}
         ref.collection.documents[ref.id] = {**previous, **dict(data)}
         self.writes.append(("set", ref))
@@ -219,6 +223,26 @@ class CommandServiceTest(unittest.TestCase):
         with self.assertRaises(ReservationCommandError) as caught:
             self.service.create(self.command(room="4101"), "uid-a", "student-a")
         self.assertEqual("idempotency_mismatch", caught.exception.code)
+
+    def test_replay_after_start_returns_receipt_but_new_requests_still_fail(self):
+        created = self.service.create(self.command(), "uid-a", "student-a")
+        self.service.now = lambda: datetime(2025, 1, 2, 10, 8, tzinfo=KST)
+        self.assertEqual(created, self.service.create(self.command(), "uid-a", "student-a"))
+        with self.assertRaises(ReservationCommandError) as caught:
+            self.service.create(self.command("new"), "uid-a", "student-a")
+        self.assertEqual("past_time", caught.exception.code)
+        with self.assertRaises(ReservationCommandError) as caught:
+            self.service.create(self.command(room="4101"), "uid-a", "student-a")
+        self.assertEqual("idempotency_mismatch", caught.exception.code)
+
+    def test_cancel_with_another_booking_releases_room_and_user_indexes(self):
+        self.seed("a", "7202", "2025-01-02T09:00:00+09:00", "2025-01-02T10:00:00+09:00", "student-a", "uid-a")
+        self.seed("b", "7202", "2025-01-02T11:00:00+09:00", "2025-01-02T12:00:00+09:00", "student-a", "uid-a")
+        self.service.cancel({"requestId": "cancel", "reservationId": "a"}, "uid-a", "student-a")
+        schedules = self.db.collection(MUTEXES).documents
+        self.assertEqual(3, len(schedules))
+        for schedule in schedules.values():
+            self.assertEqual({schedule_entry_key("b")}, set(schedule["entries"]))
 
     def test_change_preserves_document_identity_and_ignores_its_old_slot(self):
         self.seed(

@@ -3,12 +3,23 @@ package com.example.pick_dream
 import com.example.pick_dream.model.Reservation
 import com.example.pick_dream.ui.home.search.manualReservation.ManualReservationSlotValidation
 import com.example.pick_dream.ui.home.search.manualReservation.ManualReservationValidator
+import com.example.pick_dream.ui.home.search.manualReservation.PendingReservationCreate
 import com.example.pick_dream.util.ReservationTimeUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ManualReservationValidatorTest {
+    @Test
+    fun onlyAnUnchangedRequestFromTheSameAccountCanReplay() {
+        val booking = Reservation(userID = "student", roomID = "7202", eventName = "study")
+        val pending = PendingReservationCreate("uid", booking)
+        assertEquals(pending.requestId, pending.retryId("uid", booking.copy()))
+        assertEquals(null, pending.retryId("other", booking))
+        assertEquals(null, pending.retryId("uid", booking.copy(userID = "other")))
+        assertEquals(null, pending.retryId("uid", booking.copy(eventName = "changed")))
+    }
+
     @Test
     fun futureAvailableSlotIsReady() {
         val result = ManualReservationValidator.validateSlot(

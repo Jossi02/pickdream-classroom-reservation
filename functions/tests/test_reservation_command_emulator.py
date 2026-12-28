@@ -207,6 +207,24 @@ class ReservationCommandEmulatorTest(unittest.TestCase):
         self.assertEqual(1, len(reservation_ids))
         self.assertEqual(1, len(list(self.db.collection(RESERVATIONS).stream())))
 
+    def test_cancel_preserves_adjacent_booking_in_shared_indexes(self):
+        def book(key, hour):
+            command = self.create_command(
+                key, "7202", f"2099-07-25T{hour}:00:00+09:00", f"2099-07-25T{hour + 1}:00:00+09:00"
+            )
+            return self.service.create(command, "uid-a", "student-a")
+
+        first = book("first", 10)
+        book("second", 11)
+        self.service.cancel(
+            {"requestId": "cancel", "reservationId": first["reservation"]["documentId"]},
+            "uid-a", "student-a",
+        )
+        self.assertTrue(book("replacement", 10)["ok"])
+        with self.assertRaises(ReservationCommandError) as caught:
+            book("conflict", 11)
+        self.assertEqual("room_conflict", caught.exception.code)
+
     def test_change_and_cancel_move_then_release_schedule_entries(self):
         created = self.service.create(
             self.create_command(

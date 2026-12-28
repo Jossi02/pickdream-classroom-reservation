@@ -28,7 +28,8 @@ class SchedulePlanTests(unittest.TestCase):
                         "status": "approved",
                     },
                 )
-            ]
+            ],
+            now=datetime(2026, 7, 31, 12, 0),
         )
 
         self.assertEqual([], list(plan.invalid))
@@ -43,7 +44,8 @@ class SchedulePlanTests(unittest.TestCase):
             [
                 ("bad", {"roomID": "202", "startTime": "2026-08-01T09:00:00+09:00", "endTime": "2026-08-01T10:00:00+09:00"}),
                 ("cancelled", {"status": "cancelled", "roomID": "bad"}),
-            ]
+            ],
+            now=datetime(2026, 7, 31, 12, 0),
         )
 
         self.assertEqual(0, plan.active_count)
@@ -63,7 +65,8 @@ class SchedulePlanTests(unittest.TestCase):
                         "endTime": datetime(2026, 8, 2, 0, 0),
                     },
                 )
-            ]
+            ],
+            now=datetime(2026, 7, 31, 12, 0),
         )
         self.assertEqual([], list(plan.invalid))
         self.assertEqual(3, len(plan.documents))
@@ -118,7 +121,8 @@ class SchedulePlanTests(unittest.TestCase):
                         "endTime": "2026-08-01T10:00:00+09:00",
                     },
                 )
-            ]
+            ],
+            now=datetime(2026, 7, 31, 12, 0),
         )
 
         self.assertEqual([], list(plan.invalid))
@@ -140,7 +144,8 @@ class SchedulePlanTests(unittest.TestCase):
                         "endTime": "2026-08-01T10:00:00+09:00",
                     },
                 )
-            ]
+            ],
+            now=datetime(2026, 7, 31, 12, 0),
         )
         self.assertEqual("interval is not half-open (end must be after start)", plan.invalid[0].reason)
 
@@ -157,7 +162,8 @@ class SchedulePlanTests(unittest.TestCase):
                         "endTime": "2026-08-01T10:09:00+09:00",
                     },
                 )
-            ]
+            ],
+            now=datetime(2026, 7, 31, 12, 0),
         )
         self.assertEqual("interval is shorter than the 10-minute minimum", short.invalid[0].reason)
 
@@ -183,7 +189,8 @@ class SchedulePlanTests(unittest.TestCase):
                         "endTime": "2026-08-01T11:30:00+09:00",
                     },
                 ),
-            ]
+            ],
+            now=datetime(2026, 7, 31, 12, 0),
         )
         self.assertEqual(1, len(overlap.invalid))
         self.assertIn("overlaps Reservations/first", overlap.invalid[0].reason)

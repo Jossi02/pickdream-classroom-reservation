@@ -246,7 +246,6 @@ class ReservationCommandService:
                     raise ReservationCommandError("invalid_time", "예약 종료 시간을 확인해 주세요.")
             else:
                 end = self._required_time(end_value, "endTime")
-            self._validate_interval(room_id, start, end)
             fields = self._reservation_fields(source, room_id, start, end, user_id, auth_uid)
         elif action == "change":
             raw_patch = command.get("patch")
@@ -363,6 +362,9 @@ class ReservationCommandService:
         created_reservation_id: Optional[str] = None
         create_exists = None
         if prepared.action == "create":
+            # An authenticated replay above must still work after the original slot starts.
+            assert final_room_id and final_start and final_end
+            self._validate_interval(final_room_id, final_start, final_end)
             created_reservation_id = self._created_reservation_id(auth_uid, prepared.request_id, prepared.target_id)
             create_ref = self.db.collection(RESERVATIONS).document(created_reservation_id)
             create_exists = _snapshot_data(_transaction_get_one(tx, create_ref))
@@ -491,7 +493,8 @@ class ReservationCommandService:
                     "revision": revision_time,
                     "updatedBy": auth_uid,
                 },
-                merge=True,
+                # Replace the complete index map, including removals, without dropping metadata.
+                merge=["schemaVersion", "scope", "scopeKey", "date", "entries", "revision", "updatedBy"],
             )
 
         if prepared.action == "cancel":
