@@ -2,10 +2,12 @@ package com.example.pick_dream
 
 import com.example.pick_dream.model.Reservation
 import com.example.pick_dream.repository.RepositoryErrorKind
+import com.example.pick_dream.repository.RepositoryResult
 import com.example.pick_dream.ui.home.reservation.ReservationCommandClient
 import com.example.pick_dream.ui.home.reservation.cancelledReservationIdFromMutationResponse
 import com.example.pick_dream.ui.home.reservation.reservationCommandErrorKind
 import com.example.pick_dream.ui.home.reservation.reservationCommandUserMessage
+import com.example.pick_dream.ui.home.reservation.reservationCreateResult
 import com.example.pick_dream.ui.home.reservation.reservationFromMutationResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,6 +91,24 @@ class ReservationCommandContractTest {
     @Test
     fun responseParser_rejectsReservationWithoutPersistedDocumentId() {
         assertNull(reservationFromMutationResponse(mapOf("reservation" to mapOf("roomID" to "7202"))))
+    }
+
+    @Test
+    fun staleReceiptCannotTurnARejectionIntoACreatedReservation() {
+        val receipt = mapOf("reservation" to mapOf("documentId" to "old"))
+        assertNull(reservationFromMutationResponse(receipt + ("ok" to false)))
+        assertNull(reservationFromMutationResponse(receipt + ("operation" to "change")))
+        val rejected = reservationCreateResult(receipt + ("ok" to false)) as RepositoryResult.Error
+        assertEquals(RepositoryErrorKind.DATA, rejected.failure.kind)
+        val unreadable = reservationCreateResult(null) as RepositoryResult.Error
+        assertEquals(RepositoryErrorKind.UNKNOWN, unreadable.failure.kind)
+        for ((code, message) in listOf(
+            "NOT_FOUND" to "이미 취소되었거나 거절된 예약입니다.",
+            "FAILED_PRECONDITION" to "예약이 변경되었습니다. 내 예약에서 확인해 주세요."
+        )) {
+            assertEquals(RepositoryErrorKind.DATA, reservationCommandErrorKind(code))
+            assertEquals(message, reservationCommandUserMessage(code, message))
+        }
     }
 
     @Test

@@ -14,7 +14,6 @@ import androidx.fragment.app.activityViewModels
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import com.example.pick_dream.R
-import com.example.pick_dream.model.Reservation
 import com.example.pick_dream.repository.UserRepository
 import com.example.pick_dream.repository.NetworkStatus
 import com.example.pick_dream.repository.networkFailure
@@ -29,6 +28,7 @@ class ManualReservationInputFragment : Fragment() {
     private lateinit var etEventDetail: EditText
     private lateinit var etEventTarget: EditText
     private lateinit var etEventPeople: EditText
+    private var loadingStudent = false
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -101,7 +101,7 @@ class ManualReservationInputFragment : Fragment() {
                 etEventTarget.text.isNotBlank() &&
                 etEventPeople.text.isNotBlank()
 
-        btnReserve.isEnabled = isFilled
+        btnReserve.isEnabled = isFilled && !loadingStudent && reservationViewModel.isSubmitting.value != true
         if (isFilled) {
             btnReserve.setBackgroundColor(resources.getColor(R.color.primary_400, null))
             btnReserve.setTextColor(resources.getColor(android.R.color.white, null))
@@ -121,26 +121,25 @@ class ManualReservationInputFragment : Fragment() {
 
         reservationViewModel.createdReservation.observe(viewLifecycleOwner) { reservation ->
             if (reservation != null) {
+                reservationViewModel.clearSubmitResult()
+                if (reservation.ownerUid != UserRepository.getCurrentUid()) return@observe
                 ManualReservationNotificationCoordinator.onReservationCreated(
                     requireContext(),
                     reservation
                 )
                 showSuccessDialog()
-                reservationViewModel.clearSubmitResult()
             }
         }
 
         reservationViewModel.isSubmitting.observe(viewLifecycleOwner) { isSubmitting ->
-            btnReserve.isEnabled = !isSubmitting
+            updateButtonState()
             btnReserve.text = if (isSubmitting) "예약 중..." else "대여하기"
         }
     }
 
     private fun handleReservation() {
-        val eventName = etEventName.text.toString()
-        val eventDescription = etEventDetail.text.toString()
-        val eventParticipants = etEventPeople.text.toString().toIntOrNull() ?: 0
-        val eventTarget = etEventTarget.text.toString()
+        val state = reservationViewModel.formState
+        val uid = UserRepository.getCurrentUid()
 
         val roomName = arguments?.getString("roomName") ?: ""
         val roomId = arguments?.getString("roomId").orEmpty()
@@ -153,10 +152,10 @@ class ManualReservationInputFragment : Fragment() {
             ?.lectureRoom
 
         val validationError = ManualReservationValidator.validateDetails(
-            eventName,
-            eventDescription,
-            eventTarget,
-            eventParticipants,
+            state.eventName,
+            state.eventDescription,
+            state.eventTarget,
+            state.eventParticipantsText.toIntOrNull() ?: 0,
             room?.capacity
         )
         if (validationError != null) {
@@ -173,43 +172,30 @@ class ManualReservationInputFragment : Fragment() {
             return
         }
 
+        loadingStudent = true
+        updateButtonState()
         UserRepository.getCurrentStudentId { studentId ->
-                if (studentId.isNullOrBlank()) {
-                    Toast.makeText(context, "학번 정보를 찾을 수 없습니다.", Toast.LENGTH_SHORT).show()
-                    return@getCurrentStudentId
-                }
-
-                arguments?.let { args ->
-                    val canonicalRoomId = args.getString("roomId") ?: ""
-                    val startTimeStr = ReservationTimeUtils.toReservationTimeString(
-                        args.getInt("selectedYear"),
-                        args.getInt("selectedMonth") + 1,
-                        args.getInt("selectedDay"),
-                        args.getInt("startHour"),
-                        args.getInt("startMinute")
-                    )
-                    val endTimeStr = ReservationTimeUtils.toReservationTimeString(
-                        args.getInt("selectedYear"),
-                        args.getInt("selectedMonth") + 1,
-                        args.getInt("selectedDay"),
-                        args.getInt("endHour"),
-                        args.getInt("endMinute")
-                    )
-                    
-                    val reservation = Reservation(
-                        userID = studentId,
-                        roomID = canonicalRoomId,
-                        eventName = eventName,
-                        eventDescription = eventDescription,
-                        eventTarget = eventTarget,
-                        eventParticipants = eventParticipants,
-                        startTime = startTimeStr,
-                        endTime = endTimeStr,
-                        status = "대기"
-                    )
-                    
-                    reservationViewModel.makeReservation(reservation)
-                }
+            loadingStudent = false
+            if (view != null) updateButtonState()
+            if (!isResumed || state != reservationViewModel.formState) return@getCurrentStudentId
+            if (studentId.isNullOrBlank() || uid == null || uid != UserRepository.getCurrentUid()) {
+                Toast.makeText(context, "로그인 정보와 학번을 확인해 주세요.", Toast.LENGTH_SHORT).show()
+                return@getCurrentStudentId
+            }
+            val args = requireArguments()
+            fun time(hourKey: String, minuteKey: String) = ReservationTimeUtils.toReservationTimeString(
+                args.getInt("selectedYear"),
+                args.getInt("selectedMonth") + 1,
+                args.getInt("selectedDay"),
+                args.getInt(hourKey),
+                args.getInt(minuteKey)
+            )
+            val reservation = state.reservationDetails(studentId).copy(
+                roomID = roomId,
+                startTime = time("startHour", "startMinute"),
+                endTime = time("endHour", "endMinute")
+            )
+            reservationViewModel.makeReservation(reservation)
         }
     }
 

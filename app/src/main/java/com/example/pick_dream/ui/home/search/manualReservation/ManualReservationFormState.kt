@@ -1,5 +1,6 @@
 package com.example.pick_dream.ui.home.search.manualReservation
 
+import com.example.pick_dream.model.Reservation
 import com.prolificinteractive.materialcalendarview.CalendarDay
 
 data class ManualReservationFormState(
@@ -14,4 +15,13 @@ data class ManualReservationFormState(
     val eventDescription: String = "",
     val eventTarget: String = "",
     val eventParticipantsText: String = ""
-)
+) {
+    fun reservationDetails(studentId: String) = Reservation(
+        userID = studentId.trim(),
+        roomID = roomId,
+        eventName = eventName,
+        eventDescription = eventDescription,
+        eventTarget = eventTarget,
+        eventParticipants = eventParticipantsText.toIntOrNull() ?: 0
+    )
+}

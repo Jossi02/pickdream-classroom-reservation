@@ -271,7 +271,10 @@ def _translate_command_error(
         code_value = "internal"
     elif code_value == "contention":
         code_value = "aborted"
+    elif code_value == "reservation-cancelled":
+        code_value = "not-found"
     elif code_value in {
+        "reservation-changed",
         "invalid-existing-reservation",
         "idempotency-mismatch",
         "capacity-exceeded",

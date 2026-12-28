@@ -33,6 +33,7 @@ SCHEDULE_READY_DOCUMENT = "scheduleV2"
 SCHEDULE_SCHEMA_VERSION = 2
 MIN_RESERVATION_DURATION = timedelta(minutes=10)
 OPERATION_RETENTION = timedelta(days=30)
+CANCELLED_STATUSES = {"cancelled", "canceled", "취소", "거절"}
 
 
 class ReservationCommandError(Exception):
@@ -48,9 +49,9 @@ class ReservationCommandError(Exception):
 
 
 def reservation_command_http_status(error: ReservationCommandError) -> int:
-    if error.code in {"room_conflict", "user_conflict", "reservation_exists"}:
+    if error.code in {"room_conflict", "user_conflict", "reservation_exists", "reservation_changed"}:
         return 409
-    if error.code == "not_found":
+    if error.code in {"not_found", "reservation_cancelled"}:
         return 404
     if error.code == "forbidden":
         return 403
@@ -246,7 +247,6 @@ class ReservationCommandService:
                     raise ReservationCommandError("invalid_time", "예약 종료 시간을 확인해 주세요.")
             else:
                 end = self._required_time(end_value, "endTime")
-            self._validate_interval(room_id, start, end)
             fields = self._reservation_fields(source, room_id, start, end, user_id, auth_uid)
         elif action == "change":
             raw_patch = command.get("patch")
@@ -312,13 +312,33 @@ class ReservationCommandService:
     def _created_reservation_id(self, uid: str, request_id: str, requested_id: Optional[str]) -> str:
         return requested_id or ("cmd-" + self._operation_ref(uid, request_id).id[:24])
 
+    def _check_replayed_reservation(
+        self, tx: Any, saved: Mapping[str, Any], auth_uid: str, user_id: str
+    ) -> None:
+        ref = self.db.collection(RESERVATIONS).document(saved["documentId"])
+        current = _snapshot_data(_transaction_get_one(tx, ref))
+        if current is not None and (current.get("ownerUid") != auth_uid or current.get("userID") != user_id):
+            raise ReservationCommandError("forbidden", "본인의 예약만 확인할 수 있습니다.")
+        if current is None or str(current.get("status")).lower() in CANCELLED_STATUSES:
+            raise ReservationCommandError("reservation_cancelled", "이미 취소되었거나 거절된 예약입니다.")
+
+        # documentId is populated on the receipt, but blank in the stored document.
+        # Legacy timestamp fields can override the display times used by the app.
+        if any(current.get(key) != value for key, value in saved.items() if key != "documentId") or (
+            reservation_interval(current) != reservation_interval(saved)
+        ):
+            raise ReservationCommandError("reservation_changed", "예약이 변경되었습니다. 내 예약에서 확인해 주세요.")
+
     def _execute_in_transaction(self, tx: Any, prepared: _PreparedCommand, auth_uid: str) -> Dict[str, Any]:
         operation_ref = self._operation_ref(auth_uid, prepared.request_id)
         operation = _snapshot_data(_transaction_get_one(tx, operation_ref))
         if operation:
             if operation.get("fingerprint") != prepared.fingerprint:
                 raise ReservationCommandError("idempotency_mismatch", "같은 요청 ID를 다른 예약에 사용할 수 없습니다.")
-            return dict(operation["result"])
+            result = dict(operation["result"])
+            if prepared.action in {"create", "change"}:
+                self._check_replayed_reservation(tx, result["reservation"], auth_uid, prepared.user_id)
+            return result
 
         ready_ref = self.db.collection(METADATA).document(SCHEDULE_READY_DOCUMENT)
         ready = _snapshot_data(_transaction_get_one(tx, ready_ref)) or {}
@@ -363,6 +383,9 @@ class ReservationCommandService:
         created_reservation_id: Optional[str] = None
         create_exists = None
         if prepared.action == "create":
+            # An authenticated replay above must still work after the original slot starts.
+            assert final_room_id and final_start and final_end
+            self._validate_interval(final_room_id, final_start, final_end)
             created_reservation_id = self._created_reservation_id(auth_uid, prepared.request_id, prepared.target_id)
             create_ref = self.db.collection(RESERVATIONS).document(created_reservation_id)
             create_exists = _snapshot_data(_transaction_get_one(tx, create_ref))
@@ -491,7 +514,8 @@ class ReservationCommandService:
                     "revision": revision_time,
                     "updatedBy": auth_uid,
                 },
-                merge=True,
+                # Replace the complete index map, including removals, without dropping metadata.
+                merge=["schemaVersion", "scope", "scopeKey", "date", "entries", "revision", "updatedBy"],
             )
 
         if prepared.action == "cancel":
@@ -596,12 +620,7 @@ class ReservationCommandService:
                 if reservation_id in seen or reservation_id == excluded_id:
                     continue
                 seen.add(reservation_id)
-                if str(data.get("status") or "").lower() in {
-                    "cancelled",
-                    "canceled",
-                    "취소",
-                    "거절",
-                }:
+                if str(data.get("status") or "").lower() in CANCELLED_STATUSES:
                     continue
                 other_start, other_end = reservation_interval(data)
                 if other_start and other_end and start < other_end and end > other_start:

@@ -75,10 +75,12 @@ class ManualReservationFragment : Fragment() {
             } else {
                 ManualReservationSlotValidation.Invalid("날짜와 시간을 선택해 주세요")
             }
-            val isValid = validation is ManualReservationSlotValidation.Ready
+            val isValid = validation is ManualReservationSlotValidation.Ready ||
+                validation is ManualReservationSlotValidation.Recheck
             
-            btnNext.isEnabled = isValid
+            btnNext.isEnabled = isValid && reservationViewModel.isSubmitting.value != true
             btnNext.text = when {
+                validation is ManualReservationSlotValidation.Recheck -> "이전 예약 확인"
                 validation is ManualReservationSlotValidation.Loading -> "예약 확인 중..."
                 isDateSelected && isTimeSelected &&
                     validation is ManualReservationSlotValidation.Invalid -> validation.message
@@ -103,6 +105,7 @@ class ManualReservationFragment : Fragment() {
         reservationViewModel.existingReservations.observe(viewLifecycleOwner) {
             updateButtonState()
         }
+        reservationViewModel.isSubmitting.observe(viewLifecycleOwner) { updateButtonState() }
 
         fun updateTimeText() {
             val sh = spinnerStartHour.selectedItem as Int
@@ -147,6 +150,8 @@ class ManualReservationFragment : Fragment() {
         reservationViewModel.loadExistingReservations(roomId)
 
         btnNext.setOnClickListener {
+            updateButtonState()
+            if (!btnNext.isEnabled) return@setOnClickListener
             val bundle = Bundle().apply {
                 putString("building", building)
                 putString("roomName", roomName)
@@ -452,6 +457,7 @@ class ManualReservationFragment : Fragment() {
                 checkboxSelectAll.isChecked = checkBoxList.all { it.isChecked }
                 isProgrammaticChange = false
                 reservationViewModel.selectedEquipments = selected
+                updateButtonState()
             }
             row.addView(tv)
             row.addView(cb)
@@ -480,6 +486,7 @@ class ManualReservationFragment : Fragment() {
             val selected = equipmentList.filterIndexed { idx, _ -> checkBoxList[idx].isChecked }
             tvEquipmentSelect.text = if (selected.isEmpty()) "사용할 기자재 선택" else selected.joinToString(", ")
             reservationViewModel.selectedEquipments = selected
+            updateButtonState()
         }
         cardEquipmentSelect.setOnClickListener {
             val isOpen = layoutEquipmentDropdown.visibility != View.VISIBLE

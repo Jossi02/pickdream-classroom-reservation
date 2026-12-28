@@ -73,6 +73,10 @@ class Transaction:
         return [Snapshot(doc_id, data) for doc_id, data in item.collection.documents.items() if data.get(item.field) == item.value]
 
     def set(self, ref, data, merge=False):
+        if merge is True and data.get("entries"):
+            # Firestore merges non-empty nested maps by leaf field.
+            current = ref.collection.documents.get(ref.id, {}).get("entries", {})
+            data = {**data, "entries": {**current, **data["entries"]}}
         previous = ref.collection.documents.get(ref.id, {}) if merge else {}
         ref.collection.documents[ref.id] = {**previous, **dict(data)}
         self.writes.append(("set", ref))
@@ -219,6 +223,104 @@ class CommandServiceTest(unittest.TestCase):
         with self.assertRaises(ReservationCommandError) as caught:
             self.service.create(self.command(room="4101"), "uid-a", "student-a")
         self.assertEqual("idempotency_mismatch", caught.exception.code)
+
+    def test_replay_after_start_returns_receipt_but_new_requests_still_fail(self):
+        created = self.service.create(self.command(), "uid-a", "student-a")
+        self.service.now = lambda: datetime(2025, 1, 2, 10, 8, tzinfo=KST)
+        self.assertEqual(created, self.service.create(self.command(), "uid-a", "student-a"))
+        self.assertEqual([], self.transactions[-1].writes)
+        with self.assertRaises(ReservationCommandError) as caught:
+            self.service.create(self.command("new"), "uid-a", "student-a")
+        self.assertEqual("past_time", caught.exception.code)
+        with self.assertRaises(ReservationCommandError) as caught:
+            self.service.create(self.command(room="4101"), "uid-a", "student-a")
+        self.assertEqual("idempotency_mismatch", caught.exception.code)
+
+    def test_cancelled_create_replay_does_not_confirm_or_replace_another_booking(self):
+        original = self.service.create(self.command(), "uid-a", "student-a")
+        cancel = {"requestId": "cancel", "reservationId": original["reservation"]["documentId"]}
+        cancelled = self.service.cancel(cancel, "uid-a", "student-a")
+        replacement = self.service.create(self.command("other"), "uid-b", "student-b")
+        for _ in range(2):
+            with self.assertRaises(ReservationCommandError) as caught:
+                self.service.create(self.command(), "uid-a", "student-a")
+            self.assertEqual("reservation_cancelled", caught.exception.code)
+            self.assertEqual([], self.transactions[-1].writes)
+        self.assertEqual([replacement["reservation"]["documentId"]], list(self.db.collection(RESERVATIONS).documents))
+        self.assertEqual(3, len(self.db.collection(OPERATIONS).documents))
+        self.assertEqual(cancelled, self.service.cancel(cancel, "uid-a", "student-a"))
+        with self.assertRaises(ReservationCommandError) as caught:
+            self.service.create(self.command(eventName="changed"), "uid-a", "student-a")
+        self.assertEqual("idempotency_mismatch", caught.exception.code)
+        self.assertEqual(1, len(self.transactions[-1].reads))
+
+    def test_replay_checks_the_current_version_of_each_create_and_change(self):
+        original = self.service.create(self.command(), "uid-a", "student-a")
+        rid = original["reservation"]["documentId"]
+        change = {"requestId": "move", "reservationId": rid, "patch": {"roomID": "4101"}}
+        moved = self.service.change(change, "uid-a", "student-a")
+        self.assertEqual(moved, self.service.change(change, "uid-a", "student-a"))
+        with self.assertRaises(ReservationCommandError) as caught:
+            self.service.create(self.command(), "uid-a", "student-a")
+        self.assertEqual("reservation_changed", caught.exception.code)
+        self.assertEqual([], self.transactions[-1].writes)
+        self.service.change(
+            {"requestId": "rename", "reservationId": rid, "patch": {"eventName": "새 행사"}},
+            "uid-a", "student-a",
+        )
+        with self.assertRaises(ReservationCommandError) as caught:
+            self.service.change(change, "uid-a", "student-a")
+        self.assertEqual("reservation_changed", caught.exception.code)
+        self.assertEqual("새 행사", self.db.collection(RESERVATIONS).documents[rid]["eventName"])
+
+    def test_replay_authentication_and_student_match_precede_reservation_lookup(self):
+        self.service.create(self.command(), "uid-a", "student-a")
+        with self.assertRaises(ReservationCommandError) as anonymous:
+            self.service.create(self.command(), "", "student-a")
+        self.assertEqual("unauthenticated", anonymous.exception.code)
+        self.assertEqual(1, len(self.transactions))
+        with self.assertRaises(ReservationCommandError) as mismatch:
+            self.service.create(self.command(), "uid-a", "student-b")
+        self.assertEqual("idempotency_mismatch", mismatch.exception.code)
+        self.assertEqual(1, len(self.transactions[-1].reads))
+        self.assertEqual([], self.transactions[-1].writes)
+
+    def test_replay_requires_same_owner_and_booking_but_ignores_unrelated_metadata(self):
+        original = self.service.create(self.command(), "uid-a", "student-a")
+        rid = original["reservation"]["documentId"]
+        reservations = self.db.collection(RESERVATIONS).documents
+        saved = {**reservations[rid], "auditField": "updated", "documentId": rid}
+        reservations[rid] = saved
+        self.assertEqual(original, self.service.create(self.command(), "uid-a", "student-a"))
+        for patch, code in [
+            ({"ownerUid": "uid-b"}, "forbidden"),
+            ({"ownerUid": ""}, "forbidden"),
+            ({"userID": "student-b"}, "forbidden"),
+            ({"status": "취소"}, "reservation_cancelled"),
+            ({"status": "cancelled"}, "reservation_cancelled"),
+            ({"status": "승인"}, "reservation_changed"),
+            ({"eventDescription": "새 목적"}, "reservation_changed"),
+            ({"eventTarget": "다른 대상"}, "reservation_changed"),
+            ({"eventParticipants": 4}, "reservation_changed"),
+            ({"startTime": "2025-01-02T10:10:00+09:00"}, "reservation_changed"),
+            ({"endTimestamp": "2025-01-02T12:00:00+09:00"}, "reservation_changed"),
+        ]:
+            with self.subTest(patch=patch):
+                reservations[rid] = {**saved, **patch}
+                with self.assertRaises(ReservationCommandError) as caught:
+                    self.service.create(self.command(), "uid-a", "student-a")
+                self.assertEqual(code, caught.exception.code)
+                self.assertEqual({}, caught.exception.details)
+                self.assertEqual([], self.transactions[-1].writes)
+
+    def test_cancel_with_another_booking_releases_room_and_user_indexes(self):
+        self.seed("a", "7202", "2025-01-02T09:00:00+09:00", "2025-01-02T10:00:00+09:00", "student-a", "uid-a")
+        self.seed("b", "7202", "2025-01-02T11:00:00+09:00", "2025-01-02T12:00:00+09:00", "student-a", "uid-a")
+        self.service.cancel({"requestId": "cancel", "reservationId": "a"}, "uid-a", "student-a")
+        schedules = self.db.collection(MUTEXES).documents
+        self.assertEqual(3, len(schedules))
+        for schedule in schedules.values():
+            self.assertEqual({schedule_entry_key("b")}, set(schedule["entries"]))
 
     def test_change_preserves_document_identity_and_ignores_its_old_slot(self):
         self.seed(
