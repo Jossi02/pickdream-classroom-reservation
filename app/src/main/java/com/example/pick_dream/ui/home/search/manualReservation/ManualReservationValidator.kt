@@ -5,6 +5,7 @@ import com.example.pick_dream.util.ReservationTimeUtils
 
 sealed interface ManualReservationSlotValidation {
     data object Ready : ManualReservationSlotValidation
+    data object Recheck : ManualReservationSlotValidation
     data object Loading : ManualReservationSlotValidation
     data class Invalid(val message: String) : ManualReservationSlotValidation
 }
@@ -18,7 +19,8 @@ object ManualReservationValidator {
         startMinute: Int?,
         endHour: Int?,
         endMinute: Int?,
-        existingReservations: List<Reservation>?
+        existingReservations: List<Reservation>?,
+        pendingSlot: Reservation? = null
     ): ManualReservationSlotValidation {
         if (
             year == null || month == null || day == null ||
@@ -42,6 +44,18 @@ object ManualReservationValidator {
 
         if (endMillis <= startMillis) {
             return ManualReservationSlotValidation.Invalid("종료 시간은 시작 시간 이후여야 합니다")
+        }
+        if (pendingSlot != null && pendingSlot.ownerUid.isNotBlank() && pendingSlot.userID.isNotBlank() &&
+            pendingSlot.startTime == start && pendingSlot.endTime == end
+        ) {
+            val saved = existingReservations.singleOrNull {
+                it.documentId.isNotBlank() && it.copy(documentId = "") == pendingSlot
+            }
+            if (saved != null &&
+                !ReservationTimeUtils.hasOverlap(startMillis, endMillis, existingReservations - saved)
+            ) {
+                return ManualReservationSlotValidation.Recheck
+            }
         }
         if (startMillis <= System.currentTimeMillis()) {
             return ManualReservationSlotValidation.Invalid("이미 지난 시간입니다")

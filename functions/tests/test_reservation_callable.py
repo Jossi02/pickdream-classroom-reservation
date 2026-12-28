@@ -1,5 +1,6 @@
 """Unit coverage for the callable boundary without Firebase services."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 import unittest
 
@@ -203,3 +204,19 @@ class ReservationCallableTest(unittest.TestCase):
 
         self.assertEqual("already-exists", raised.exception.code)
         self.assertEqual("The room is already reserved", raised.exception.message)
+
+    def test_stale_replay_errors_keep_distinct_codes_and_safe_messages(self):
+        deps, _ = _dependencies()
+        request = _request({"operation": "create", "requestId": "lost", "reservation": _reservation()})
+        for code, expected, message in [
+            ("reservation_cancelled", "not-found", "이미 취소되었거나 거절된 예약입니다."),
+            ("reservation_changed", "failed-precondition", "예약이 변경되었습니다. 내 예약에서 확인해 주세요."),
+        ]:
+            def reject(*args, **kwargs):
+                raise DomainError(code, message)
+
+            with self.subTest(code=code):
+                with self.assertRaises(FakeError) as raised:
+                    handle_reservation_mutation(request, dependencies=replace(deps, create_reservation=reject))
+                self.assertEqual(expected, raised.exception.code)
+                self.assertEqual(message, raised.exception.message)

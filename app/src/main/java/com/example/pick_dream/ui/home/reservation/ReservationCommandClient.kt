@@ -34,14 +34,7 @@ object ReservationCommandClient {
             .data
     }.let { result ->
         when (result) {
-            is RepositoryResult.Success -> {
-                reservationFromMutationResponse(result.data)
-                    ?.let { RepositoryResult.Success(it) }
-                    ?: RepositoryResult.Error(
-                        RepositoryFailure(RepositoryErrorKind.DATA, "reservation create")
-                    )
-            }
-
+            is RepositoryResult.Success -> reservationCreateResult(result.data)
             is RepositoryResult.Error -> result
         }
     }
@@ -108,9 +101,19 @@ object ReservationCommandClient {
     )
 }
 
+internal fun reservationCreateResult(response: Any?): RepositoryResult<Reservation> {
+    reservationFromMutationResponse(response)?.let { return RepositoryResult.Success(it) }
+    // Only an explicit rejection resolves the request when the receipt is unreadable.
+    val rejected = (response as? Map<*, *>)?.get("ok") == false
+    val kind = if (rejected) RepositoryErrorKind.DATA else RepositoryErrorKind.UNKNOWN
+    return RepositoryResult.Error(RepositoryFailure(kind, "reservation create"))
+}
+
 /** Parses either the callable result map or its nested `reservation` map. */
 internal fun reservationFromMutationResponse(response: Any?): Reservation? {
     val responseMap = response.asStringKeyedMap() ?: return null
+    if ("ok" in responseMap && responseMap["ok"] != true) return null
+    if ("operation" in responseMap && responseMap["operation"] != "create") return null
     val reservationMap = responseMap["reservation"].asStringKeyedMap() ?: responseMap
     val documentId = (reservationMap["documentId"] as? String)
         ?: (responseMap["documentId"] as? String)

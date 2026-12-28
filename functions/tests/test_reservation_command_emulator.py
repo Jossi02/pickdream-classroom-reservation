@@ -225,6 +225,29 @@ class ReservationCommandEmulatorTest(unittest.TestCase):
             book("conflict", 11)
         self.assertEqual("room_conflict", caught.exception.code)
 
+    def test_replay_after_change_and_cancellation_never_confirms_a_replacement(self):
+        command = self.create_command(
+            "lost", "7202", "2099-07-25T10:00:00+09:00", "2099-07-25T11:00:00+09:00"
+        )
+        created = self.service.create(command, "uid-a", "student-a")
+        rid = created["reservation"]["documentId"]
+        self.service.change(
+            {"requestId": "edit", "reservationId": rid, "patch": {"eventName": "변경"}},
+            "uid-a", "student-a",
+        )
+        with self.assertRaises(ReservationCommandError) as changed:
+            self.service.create(command, "uid-a", "student-a")
+        self.assertEqual("reservation_changed", changed.exception.code)
+        self.service.cancel({"requestId": "cancel", "reservationId": rid}, "uid-a", "student-a")
+        replacement = self.service.create(command, "uid-b", "student-b")
+        with self.assertRaises(ReservationCommandError) as cancelled:
+            self.service.create(command, "uid-a", "student-a")
+        self.assertEqual("reservation_cancelled", cancelled.exception.code)
+        self.assertEqual(
+            [replacement["reservation"]["documentId"]],
+            [doc.id for doc in self.db.collection(RESERVATIONS).stream()],
+        )
+
     def test_change_and_cancel_move_then_release_schedule_entries(self):
         created = self.service.create(
             self.create_command(
