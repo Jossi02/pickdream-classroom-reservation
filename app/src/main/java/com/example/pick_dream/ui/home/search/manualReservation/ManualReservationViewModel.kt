@@ -71,8 +71,8 @@ class ManualReservationViewModel : ViewModel() {
     private val _errorMessage = MutableLiveData<String?>()
     val errorMessage: LiveData<String?> get() = _errorMessage
 
-    private val _existingReservations = MutableLiveData<List<Reservation>>()
-    val existingReservations: LiveData<List<Reservation>> get() = _existingReservations
+    private val _existingReservations = MutableLiveData<List<Reservation>?>()
+    val existingReservations: LiveData<List<Reservation>?> get() = _existingReservations
 
     fun loadExistingReservations(roomId: String) {
         _existingReservations.value = null
